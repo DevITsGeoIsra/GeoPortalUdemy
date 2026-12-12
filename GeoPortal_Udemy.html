@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Geoportal Supabase - Reportes ciudadanos</title>
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.16.0/dist/maplibre-gl.css" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: light;
+      --fondo: #eff5ff;
+      --blanco: #ffffff;
+      --texto: #10274a;
+      --suave: #506784;
+      --borde: #dbe6f6;
+      --principal: #175cd3;
+      --principal-hover: #1249ad;
+      --azul-claro: #eaf2ff;
+      --sombra: 0 3px 10px #163d7710, 0 14px 34px #163d7710;
+      --radio: 18px;
+      --alto-encabezado: 76px;
+      --margen-mapa: 16px;
+      --alto-mapa-movil: clamp(175px, 42dvh, 360px);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: calc(var(--alto-encabezado) + var(--margen-mapa)); }
+    body { margin: 0; background: radial-gradient(ellipse at top right, #dceaff 0, transparent 60%) no-repeat, var(--fondo); color: var(--texto); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+    button, input, select { font: inherit; }
+    button, select { cursor: pointer; }
+    .app { min-height: 100vh; display: flex; flex-direction: column; }
+    .encabezado { position: sticky; top: 0; z-index: 20; height: var(--alto-encabezado); display: flex; align-items: center; gap: 14px; background: var(--blanco); border-bottom: 1px solid var(--borde); padding: 10px clamp(16px, 3vw, 40px); flex-shrink: 0; }
+    .marca { width: 44px; height: 44px; background: linear-gradient(145deg, #2e79f2, #144db7); color: #fff; border-radius: 14px; display: grid; place-items: center; flex-shrink: 0; box-shadow: 0 5px 14px #145cce36; }
+    .marca svg { width: 24px; height: 24px; }
+    .titulos h1 { font-size: clamp(20px, 2.4vw, 26px); margin: 0; line-height: 1.15; font-weight: 750; letter-spacing: -.035em; }
+    .titulos p { font-size: 13px; color: var(--suave); margin: 4px 0 0; }
+    .contenido { display: grid; align-items: start; gap: 20px; padding: 22px clamp(16px, 3vw, 40px); flex: 1; min-height: 0; width: min(100%, 1760px); margin-inline: auto; }
+    .zona-mapa { display: contents; }
+    aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+    .tarjeta { background: var(--blanco); border: 1px solid var(--borde); border-radius: var(--radio); padding: 20px; box-shadow: var(--sombra); }
+    h2 { font-size: 17px; line-height: 1.25; margin: 0; letter-spacing: -.025em; font-weight: 750; }
+    label.campo { display: block; color: #314b70; font-weight: 650; font-size: 13px; margin: 13px 0 7px; }
+    input[type=text], select { border: 1px solid #bdcfe8; border-radius: 10px; background: #fbfdff; padding: 10px 12px; min-height: 42px; width: 100%; min-width: 0; color: var(--texto); }
+    input[type=text]:focus, select:focus { border-color: var(--principal); box-shadow: 0 0 0 3px #e2f1fc; }
+    .campo-conexion { display: flex; gap: 8px; }
+    .campo-conexion input { flex: 1; }
+    .boton { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; background: var(--principal); color: #fff; border: 1px solid var(--principal); border-radius: 10px; padding: 9px 14px; font-weight: 650; transition: background-color .15s, border-color .15s; }
+    .boton:hover { background: var(--principal-hover); }
+    .boton:disabled { opacity: .6; cursor: progress; }
+    .boton-secundario { background: var(--azul-claro); border: 1px solid #cedff9; color: #17479c; }
+    .boton-secundario:hover { background: #dceaff; }
+    .boton-ancho { display: block; width: 100%; margin-top: 17px; }
+    .explicacion { color: var(--suave); margin: 7px 0 0; font-size: 12px; line-height: 1.5; }
+    .lista-capas { display: flex; flex-direction: column; gap: 7px; max-height: 265px; overflow: auto; }
+    .lista-capas:empty::before { content: 'Las capas que agregues aparecerán aquí.'; display: block; font-size: 12px; color: #8b98a8; padding: 11px 2px; line-height: 1.5; }
+    .layer-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #f4f8ff; border: 1px solid var(--borde); border-radius: 10px; min-width: 0; }
+    .layer-item:hover { background: var(--azul-claro); }
+    .layer-item input[type="checkbox"] { accent-color: var(--principal); width: 16px; height: 16px; margin: 0; flex-shrink: 0; cursor: pointer; }
+    .layer-name { flex: 1; cursor: pointer; font-size: 12px; overflow-wrap: anywhere; line-height: 1.3; min-width: 0; }
+    .layer-color-picker { width: 38px; height: 31px; padding: 3px; border: 1px solid #d6e0e9; border-radius: 7px; background: white; cursor: pointer; flex: 0 0 38px; }
+    .layer-color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+    .layer-color-picker::-webkit-color-swatch { border: 0; border-radius: 4px; }
+    .layer-color-picker::-moz-color-swatch { border: 0; border-radius: 4px; }
+    /* Dos botones independientes para las funciones opcionales del mapa. */
+    .opcion-mapa { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid #edf1f5; }
+    .opcion-mapa:last-child { border-bottom: 0; padding-bottom: 0; }
+    .opcion-mapa:first-of-type { padding-top: 2px; }
+    .opcion-mapa-titulo { display: block; color: #334155; font-weight: 700; font-size: 12px; }
+    .opcion-mapa-desc { display: block; color: #506784; font-size: 11px; margin-top: 4px; line-height: 1.4; }
+    .boton-alternar { min-width: 92px; padding: 8px 10px; border-radius: 18px; font-weight: 700; font-size: 12px; border: 1px solid #cbd5e1; color: #526579; background: #f8fafc; white-space: nowrap; flex: 0 0 auto; }
+    .boton-alternar[aria-pressed="true"] { color: #17479c; border-color: #b8d2fc; background: var(--azul-claro); }
+    .boton-alternar:hover { filter: brightness(.97); }
+    .boton-alternar:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+    .info-popup .maplibregl-popup-content { font-family: inherit; padding: 0; border: 1px solid var(--borde); border-radius: 14px; box-shadow: var(--sombra); overflow: hidden; }
+    .info-popup .maplibregl-popup-close-button { font-size: 19px; padding: 6px 10px; color: #506784; }
+    .popup-titulo { font-size: 13px; padding: 15px 38px 12px 15px; font-weight: 700; background: #f3f7fb; color: #10274a; border-bottom: 1px solid #dbe6f6; overflow-wrap: anywhere; }
+    .popup-atributos { max-height: 300px; overflow-y: auto; padding: 5px 15px 12px; }
+    .popup-campo { display: grid; grid-template-columns: minmax(90px, 40%) minmax(0, 1fr); gap: 10px; padding: 9px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; line-height: 1.4; }
+    .popup-campo:last-child { border-bottom: 0; }
+    .popup-clave { font-weight: 700; color: #536579; overflow-wrap: anywhere; }
+    .popup-valor { color: #10274a; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .popup-vacio { padding: 10px 0 0; font-size: 12px; color: #506784; }
+    .popup-distancias { padding: 7px 15px 5px; min-width: 225px; }
+    .popup-distancia { display: flex; justify-content: space-between; gap: 15px; border-bottom: 1px solid #edf1f5; padding: 9px 0; font-size: 12px; }
+    .popup-distancia:last-child { border-bottom: none; }
+    .popup-distancia strong { color: #24384f; white-space: nowrap; }
+    .popup-nota { padding: 0 15px 14px; font-size: 11px; color: #506784; line-height: 1.5; }
+    .popup-espera { padding: 12px 15px; font-size: 12px; color: #506784; }
+
+    #estado { color: #456985; margin: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+    #estado.is-error { color: #b04139; }
+    .resultados-barrios { margin-top: 8px; max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+    .resultado-barrio { text-align: left; width: 100%; border: 1px solid #dbe6f6; background: #fff; padding: 9px 10px; border-radius: 7px; color: #334155; font-weight: 500; cursor: pointer; }
+    .resultado-barrio:hover, .resultado-barrio:focus-visible { background: #eaf4fd; border-color: #a1cbec; }
+    .resultado-vacio { margin: 8px 0 0; color: var(--suave); font-size: 12px; line-height: 1.4; }
+    .detalles-barrio { margin-top: 12px; border-top: 1px solid var(--borde); padding-top: 12px; }
+    .nombre-barrio { font-size: 15px; margin: 2px 0 10px; overflow-wrap: anywhere; }
+    .indicador-barrio { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid #edf1f5; font-size: 12px; }
+    .indicador-barrio span { color: #526579; }
+    .indicador-barrio strong { font-size: 13px; color: #24384f; text-align: right; }
+    .detalle-nota { font-size: 11px; line-height: 1.5; color: #506784; margin: 11px 0 0; }
+    .busqueda-estado { font-size: 12px; margin: 9px 0 0; color: #506784; }
+    .panel-mapa { position: sticky; top: calc(var(--alto-encabezado) + var(--margen-mapa)); z-index: 10; height: calc(100dvh - var(--alto-encabezado) - 2 * var(--margen-mapa)); min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--blanco); border: 1px solid var(--borde); border-radius: var(--radio); box-shadow: var(--sombra); overflow: hidden; }
+    .mapa-encabezado { padding: 16px 20px; border-bottom: 1px solid var(--borde); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-shrink: 0; }
+    .mapa-encabezado h2 { font-size: 19px; margin: 0 0 3px; }
+    .mapa-encabezado p { font-size: 12px; margin: 0; color: var(--suave); }
+    .acceso-reporte { flex: 0 0 auto; text-decoration: none; box-shadow: 0 3px 9px #175cd33b; }
+    .instrucciones-ubicacion { margin: 0; padding: 9px 15px; background: #edf5fb; color: var(--texto); }
+    .seleccion-ubicacion .maplibregl-canvas { cursor: crosshair !important; }
+    .seleccion-ubicacion::after { content: '+'; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 1; color: #1b3551; text-shadow: 0 0 3px white, 0 0 3px white; font: bold 26px/1 Arial, sans-serif; }
+    #mapa { position: relative; flex: 1 1 0; width: 100%; min-height: 0; background: #e5eef9; }
+    .maplibregl-ctrl-group { border-radius: 8px !important; overflow: hidden; }
+
+    /* Formulario de reportes: sin modificar los controles anteriores. */
+    textarea { font: inherit; }
+    :is(button, a, summary, input, select, textarea):focus-visible { outline: 2px solid #1464db; outline-offset: 3px; }
+    .panel-busqueda { border-top: 3px solid var(--principal); }
+    #estado:not(:empty) { background: #f0f5ff; border-radius: 10px; margin-top: 12px; padding: 9px 10px; }
+    [hidden] { display: none !important; }
+    textarea.campo-texto { width: 100%; min-height: 90px; resize: vertical; padding: 10px 11px;
+      border: 1px solid #bdcfe8; border-radius: 10px; color: var(--texto); background: #fbfdff; }
+    textarea.campo-texto:focus { border-color: var(--principal); box-shadow: 0 0 0 3px #e2f1fc; }
+    .coordenadas-reporte { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .coordenadas-reporte input { font-size: 12px; background: #f8fafc; }
+    .grupo-ubicacion { margin-top: 12px; }
+    .boton-ubicacion { width: 100%; margin-top: 5px; }
+    .texto-reporte { font-size: 12px; line-height: 1.5; margin: 10px 0 0; color: #526579; overflow-wrap: anywhere; }
+    .texto-reporte.exito { color: #137a51; font-weight: 600; }
+    .texto-reporte.error { color: #b04139; }
+    .estado-reportes-mapa { font-size: 11px; color: #526579; margin: 10px 0 0; line-height: 1.4; overflow-wrap: anywhere; }
+    .formulario-reporte .boton-ancho { margin-top: 13px; }
+    details.tarjeta > summary { cursor: pointer; color: var(--texto); font-size: 16px; font-weight: 750; }
+    details.tarjeta > summary::marker { color: var(--principal); }
+    details.tarjeta[open] > summary { margin-bottom: 12px; }
+    #listaCapas { margin-top: 10px; }
+    .boton-distancias { margin: 9px 15px; }
+    @media (min-width: 851px) {
+      .contenido { grid-template-columns: clamp(310px, 27vw, 360px) minmax(0, 1fr); grid-template-rows: auto 1fr; }
+      .panel-busqueda { grid-column: 1; grid-row: 1; }
+      aside { grid-column: 1; grid-row: 2; }
+      .panel-mapa { grid-column: 2; grid-row: 1 / 3; }
+    }
+    @media (max-width: 850px) {
+      :root { --margen-mapa: 8px; }
+      html { scroll-padding-top: calc(var(--alto-encabezado) + 2 * var(--margen-mapa) + var(--alto-mapa-movil)); }
+      .contenido { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+      .zona-mapa { display: block; min-width: 0; }
+      .zona-mapa > aside { margin-top: 12px; }
+      .panel-mapa { height: var(--alto-mapa-movil); }
+      .mapa-encabezado p { display: none; }
+    }
+    @media (max-width: 550px) {
+      :root { --alto-encabezado: 68px; }
+      .encabezado { padding-inline: 14px; }
+      .titulos h1 { font-size: 17px; }
+      .tarjeta { padding: 15px; }
+      .mapa-encabezado { padding: 13px 15px; }
+      .mapa-encabezado { flex-wrap: wrap; }
+    }
+    @media (max-width: 850px) and (max-height: 430px) {
+      :root { --alto-mapa-movil: clamp(128px, 40dvh, 172px); }
+      .mapa-encabezado { padding-block: 6px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="encabezado">
+    <div class="marca" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2V5Z"/><path d="M9 3v15M15 6v15"/>
+      </svg>
+    </div>
+    <div class="titulos"><h1>Geoportal Supabase</h1><p>Visualizador de información geográfica</p></div>
+  </header>
+  <div class="contenido">
+      <details class="tarjeta panel-busqueda" open>
+        <summary>Buscar barrio</summary>
+        <label class="campo" for="buscarBarrio">Nombre del barrio</label>
+        <input id="buscarBarrio" type="text" placeholder="Escribe el nombre..." autocomplete="off" aria-controls="resultadosBarrios">
+        <p class="explicacion">Selecciona un resultado para ver alcantarillado, bomberos, policía y salud.</p>
+        <div id="resultadosBarrios" class="resultados-barrios" aria-label="Resultados de barrios"></div>
+        <p id="busquedaEstado" class="busqueda-estado" role="status" aria-live="polite"></p>
+        <div id="detalleBarrio" class="detalles-barrio" hidden>
+          <h3 id="nombreBarrio" class="nombre-barrio"></h3>
+          <div class="indicador-barrio"><span>Alcantarillado</span><strong id="metrosAlcantarillado">—</strong></div>
+          <div class="indicador-barrio"><span>Bomberos</span><strong id="cantidadBomberos">—</strong></div>
+          <div class="indicador-barrio"><span>Policía</span><strong id="cantidadPolicia">—</strong></div>
+          <div class="indicador-barrio"><span>Salud</span><strong id="cantidadSalud">—</strong></div>
+          <p class="detalle-nota">Los servicios indican cuántos registros espaciales intersectan el barrio, no su cobertura operativa.</p>
+        </div>
+      </details>
+    <div class="zona-mapa">
+    <main class="panel-mapa">
+      <div class="mapa-encabezado"><div><h2>Mapa de capas</h2><p>Pulsa un punto del mapa para ver sus atributos disponibles o calcular distancias a servicios.</p></div><a class="boton acceso-reporte" href="#nombreReporte">Reportar incidencia</a></div>
+      <p id="instruccionesUbicacion" class="instrucciones-ubicacion" role="status" hidden>Pulsa el punto de la incidencia. Con el teclado, mueve el mapa con las flechas y pulsa Enter para usar el centro. Pulsa Escape para cancelar.</p>
+      <div id="mapa" aria-label="Mapa interactivo"></div>
+    </main>
+    <aside aria-label="Capas, reportes y configuración">
+      <details class="tarjeta" open>
+        <summary>Capas del mapa</summary>
+        <label class="campo" for="capas">Capas disponibles</label>
+        <select id="capas"><option value="">Seleccionar capa...</option></select>
+        <button id="agregar" type="button" class="boton boton-ancho">Mostrar capa</button>
+        <p class="explicacion">Activa las capas y elige un color para cada una.</p>
+        <div id="listaCapas" class="lista-capas"></div>
+        <div class="opcion-mapa">
+          <div>
+            <span class="opcion-mapa-titulo">Etiquetas de barrios</span>
+            <span class="opcion-mapa-desc">Muestra u oculta los nombres sobre los polígonos.</span>
+          </div>
+          <button id="alternarEtiquetas" type="button" class="boton-alternar" aria-pressed="true" aria-label="Ocultar las etiquetas de barrios">Activado</button>
+        </div>
+        <p id="estado" class="explicacion" role="status" aria-live="polite">Conectando a Supabase...</p>
+      </details>
+      <details class="tarjeta" id="panelReporte">
+        <summary>Enviar reporte</summary>
+        <p class="explicacion">Indica dónde ocurrió la incidencia.</p>
+        <form id="formularioReporte" class="formulario-reporte">
+          <label class="campo" for="nombreReporte">Nombre</label>
+          <input id="nombreReporte" type="text" minlength="2" maxlength="120" placeholder="Tu nombre" autocomplete="name" required>
+          <label class="campo" for="tipoReporte">Tipo de requerimiento</label>
+          <input id="tipoReporte" type="text" minlength="2" maxlength="120" placeholder="Ej. Alcantarillado, alumbrado..." required>
+          <label class="campo" for="comentariosReporte">Comentarios</label>
+          <textarea id="comentariosReporte" class="campo-texto" maxlength="2000" placeholder="Describe la incidencia (sin datos personales)"></textarea>
+          <div class="grupo-ubicacion">
+            <button id="obtenerUbicacion" type="button" class="boton boton-secundario boton-ubicacion">Obtener mi ubicación</button>
+            <button id="elegirUbicacion" type="button" class="boton boton-secundario boton-ubicacion" aria-pressed="false">Elegir en el mapa</button>
+            <div class="coordenadas-reporte">
+              <div><label class="campo" for="latReporte">Latitud</label><input id="latReporte" type="text" readonly placeholder="Por obtener"></div>
+              <div><label class="campo" for="longReporte">Longitud</label><input id="longReporte" type="text" readonly placeholder="Por obtener"></div>
+            </div>
+          </div>
+          <p id="estadoFormulario" class="texto-reporte" role="status" aria-live="polite">Puedes usar tu ubicación actual o elegir un punto en el mapa.</p>
+          <button id="enviarReporte" type="submit" class="boton boton-ancho">Enviar reporte</button>
+        </form>
+        <p id="estadoReportesMapa" class="estado-reportes-mapa" role="status" aria-live="polite">Cargando reportes del mapa...</p>
+        <p class="explicacion">Los reportes se muestran sin el nombre de quien los envió. Los comentarios sí son visibles en el mapa.</p>
+      </details>
+      <details class="tarjeta">
+        <summary>Configuración avanzada</summary>
+        <label class="campo" for="esquema">Esquema de base de datos</label>
+        <div class="campo-conexion">
+          <input id="esquema" type="text" value="public" autocomplete="off">
+          <button id="conectar" type="button" class="boton boton-secundario">Conectar</button>
+        </div>
+        <label class="campo" for="nombre">Nombre de tabla</label>
+        <input id="nombre" type="text" placeholder="Ejemplo: barrios" autocomplete="off">
+        <p class="explicacion">Para cargar una tabla por nombre, escríbelo aquí y pulsa «Mostrar capa».</p>
+      </details>
+    </aside>
+    </div>
+  </div>
+</div>
+<script type="module">
+    document.querySelector('.acceso-reporte').addEventListener('click', evento => {
+      evento.preventDefault();
+      document.getElementById('panelReporte').open = true;
+      const campo = document.getElementById('nombreReporte');
+      campo.scrollIntoView({block: 'nearest'});
+      campo.focus({preventScroll: true});
+    });
+
+    // MapLibre 6 se distribuye como módulo (no como script global).
+    // Si falla un CDN, se intenta con el otro y se informa del error.
+    let maplibregl;
+    try {
+      maplibregl = await import('https://cdn.jsdelivr.net/npm/maplibre-gl@6.16.0/dist/maplibre-gl.mjs');
+    } catch (errorPrincipal) {
+      try {
+        maplibregl = await import('https://unpkg.com/maplibre-gl@6.16.0/dist/maplibre-gl.mjs');
+      } catch (errorAlternativo) {
+        document.getElementById('estado').textContent =
+          'No se pudo descargar la biblioteca del mapa. Verifica la conexión a Internet y prueba abrir este HTML desde http://localhost:8000/. ' +
+          'Detalle: ' + errorAlternativo.message;
+      }
+    }
+    'use strict';
+    const el = id => document.getElementById(id);
+    const mostrarEstado = mensaje => {
+      el('estado').textContent = mensaje;
+      el('estado').classList.toggle('is-error', /^(Error|No se pudo|No se encontraron|El mapa base no está disponible)/i.test(mensaje));
+    };
+    const cargadas = new Map();
+
+    function leerOpcion(nombre) {
+      try {
+        const valor = localStorage.getItem('geoportal-herramienta:' + nombre);
+        return valor === null ? true : valor === 'true';
+      } catch { return true; }
+    }
+    function guardarOpcion(nombre, valor) {
+      try { localStorage.setItem('geoportal-herramienta:' + nombre, String(valor)); }
+      catch { /* Almacenamiento no disponible */ }
+    }
+    function actualizarBotonOpcion(id, habilitado, descripcion) {
+      const boton = el(id);
+      boton.setAttribute('aria-pressed', String(habilitado));
+      boton.setAttribute('aria-label', (habilitado ? 'Desactivar ' : 'Activar ') + descripcion);
+      boton.textContent = habilitado ? 'Activado' : 'Desactivado';
+    }
+    let etiquetasHabilitadas = leerOpcion('etiquetas');
+    actualizarBotonOpcion('alternarEtiquetas', etiquetasHabilitadas, 'las etiquetas de barrios');
+
+    const tamanoPagina = 100; // Evita peticiones enormes de polígonos.
+    let mapa;
+    let mapaListo = false;
+    let falloMapa = null;
+
+    // Mapa base vectorial de OpenFreeMap: sin servidor de mosaicos raster de OSM.
+    try {
+      if (!maplibregl) throw new Error('MapLibre no se pudo cargar; revisa la conexión a Internet o abre el HTML mediante localhost.');
+      mapa = new maplibregl.Map({
+        container: 'mapa',
+        style: 'https://tiles.openfreemap.org/styles/positron',
+        center: [-102.5, 23.6],
+        zoom: 4.5
+      });
+      mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-left');
+      mapa.on('load', () => { mapaListo = true; falloMapa = null; });
+      mapa.on('error', evento => {
+        if (!mapaListo) {
+          falloMapa = evento.error?.message || 'No se pudo cargar el mapa base.';
+          mostrarEstado('Error del mapa base OpenFreeMap: ' + falloMapa + '. Comprueba que tu red permite acceder a tiles.openfreemap.org.');
+        }
+      });
+    } catch (e) {
+      falloMapa = e.message;
+      mostrarEstado('No se pudo iniciar el mapa: ' + e.message);
+    }
+
+    // Conexión preconfigurada: usar únicamente una clave pública anon.
+    // NO insertar claves service_role ni sb_secret_ en archivos HTML.
+    const SUPABASE_URL = 'https://igqrqbiendupvrrdtahx.supabase.co/rest/v1/';
+    const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlncXJxYmllbmR1cHZycmR0YWh4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEwMzYzODEsImV4cCI6MjEwNjYxMjM4MX0.9QRhVZ1_HFaTKjBOefg7cdDkfBRixrwf1Zw1kSwgSo8';
+    function configuracion() {
+      const url = SUPABASE_URL.replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+      const clave = SUPABASE_ANON_KEY;
+      const esquema = el('esquema').value.trim() || 'public';
+      if (!url || !clave) throw new Error('Falta la configuración de Supabase en el HTML.');
+      let parsed;
+      try { parsed = new URL(url); } catch { throw new Error('La URL de Supabase no es válida.'); }
+      const local = ['localhost', '127.0.0.1'].includes(parsed.hostname);
+      if (parsed.protocol !== 'https:' && !(local && parsed.protocol === 'http:')) {
+        throw new Error('La URL debe comenzar con https://.');
+      }
+      if (parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username || parsed.password) {
+        throw new Error('Usa la URL base de Supabase, sin rutas adicionales.');
+      }
+      if (clave.startsWith('sb_secret_')) {
+        throw new Error('No uses una secret key en el navegador; utiliza la publishable/anon.');
+      }
+      if (clave.split('.').length === 3) {
+        try {
+          const parte = clave.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+          const payload = JSON.parse(atob(parte));
+          if (payload.role === 'service_role') throw new Error('No uses service_role en el navegador.');
+        } catch (error) {
+          if (error.message.includes('service_role')) throw error;
+        }
+      }
+      if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(esquema)) {
+        throw new Error('El esquema debe tener un nombre simple, como public o geografico.');
+      }
+      return { url, clave, esquema };
+    }
+
+    async function consultar(ruta, esquema) {
+      const { url, clave } = configuracion();
+      let respuesta;
+      try {
+        // Mismos encabezados y formato JSON que el lector original que ya funciona.
+        respuesta = await fetch(url + ruta, {
+          headers: { apikey: clave, 'Accept-Profile': esquema, Accept: 'application/json' }
+        });
+      } catch (e) {
+        throw new Error('No se pudo contactar con Supabase (' + url + '). Comprueba la URL y la conexión. ' +
+          'Si usas Firefox con un HTML local, prueba abrirlo con http://localhost:8000/. ' +
+          'Detalle: ' + e.message);
+      }
+      let datos;
+      const texto = await respuesta.text();
+      try { datos = JSON.parse(texto); } catch { datos = texto; }
+      if (!respuesta.ok) {
+        const mensaje = (datos && typeof datos === 'object')
+          ? (datos.message || datos.error || JSON.stringify(datos))
+          : (datos || respuesta.statusText);
+        throw new Error('HTTP ' + respuesta.status + ': ' + mensaje);
+      }
+      return datos;
+    }
+
+    async function conectar() {
+      el('conectar').disabled = true;
+      el('capas').replaceChildren(new Option('Seleccionar capa...', ''));
+      mostrarEstado('Consultando capas...');
+      try {
+        const { esquema } = configuracion();
+        const datos = await consultar('/rest/v1/rpc/listar_capas?p_esquema=' + encodeURIComponent(esquema), 'public');
+        if (!Array.isArray(datos)) throw new Error('listar_capas no devolvió una lista.');
+        for (const registro of datos) {
+          if (typeof registro.nombre === 'string') {
+            el('capas').add(new Option(registro.nombre, registro.nombre));
+          }
+        }
+        mostrarEstado('Conexión correcta. Capas encontradas en ' + esquema + ': ' + datos.length + '.');
+      } catch (error) {
+        mostrarEstado('No se pudo consultar listar_capas: ' + error.message +
+          '. Puedes escribir el nombre de la tabla (por ejemplo, barrios) y pulsar "Mostrar capa".');
+      } finally {
+        el('conectar').disabled = false;
+      }
+    }
+
+    // Decodifica geometrías PostGIS en EWKB hexadecimal (el formato JSON usual de la API).
+    // Soporta Point, LineString, Polygon, Multi* y GeometryCollection; descarta Z/M para 2D.
+    function geometriaEWKB(hex) {
+      if (!/^(?:[0-9a-f]{2})+$/i.test(hex) || hex.length < 18) return null;
+      const bytes = Uint8Array.from(hex.match(/../g), p => parseInt(p, 16));
+      const vista = new DataView(bytes.buffer);
+      let pos = 0;
+      const asegurar = n => { if (pos + n > bytes.length) throw new Error('Geometría EWKB incompleta.'); };
+      function leerGeometria() {
+        asegurar(5);
+        const endian = bytes[pos++];
+        if (endian !== 0 && endian !== 1) throw new Error('Orden de bytes EWKB no válido.');
+        const le = endian === 1;
+        const u32 = () => { asegurar(4); const r = vista.getUint32(pos, le); pos += 4; return r; };
+        const f64 = () => { asegurar(8); const r = vista.getFloat64(pos, le); pos += 8; return r; };
+        const bruto = u32();
+        const tipoConDim = bruto & 0x0fffffff;
+        const tipo = tipoConDim % 1000;
+        const dimensionExtra = ((bruto & 0x80000000) ? 1 : 0) +
+          ((bruto & 0x40000000) ? 1 : 0) + Math.floor(tipoConDim / 1000);
+        if (bruto & 0x20000000) {
+          const srid = u32();
+          if (srid !== 0 && srid !== 4326) {
+            throw new Error('SRID ' + srid + ': la capa debe estar en EPSG:4326 para visualizarse.');
+          }
+        }
+        const punto = () => {
+          const p = [f64(), f64()];
+          for (let k = 0; k < dimensionExtra; k++) f64();
+          return p;
+        };
+        const serie = callback => {
+          const n = u32();
+          if (n > 10000000) throw new Error('Geometría EWKB con tamaño inválido.');
+          return Array.from({ length: n }, callback);
+        };
+        switch (tipo) {
+          case 1: return { type: 'Point', coordinates: punto() };
+          case 2: return { type: 'LineString', coordinates: serie(punto) };
+          case 3: return { type: 'Polygon', coordinates: serie(() => serie(punto)) };
+          case 4: return { type: 'MultiPoint', coordinates: serie(() => leerGeometria().coordinates) };
+          case 5: return { type: 'MultiLineString', coordinates: serie(() => leerGeometria().coordinates) };
+          case 6: return { type: 'MultiPolygon', coordinates: serie(() => leerGeometria().coordinates) };
+          case 7: return { type: 'GeometryCollection', geometries: serie(leerGeometria) };
+          default: throw new Error('Tipo de geometría EWKB no soportado (' + tipo + ').');
+        }
+      }
+      return leerGeometria();
+    }
+
+    function obtenerGeometria(registro) {
+      const campos = ['geom', 'geometry', 'geometria', 'wkb_geometry', 'the_geom', 'shape', 'geojson'];
+      const pares = [
+        ...campos.filter(c => Object.prototype.hasOwnProperty.call(registro, c)).map(c => [c, registro[c]]),
+        ...Object.entries(registro).filter(([c]) => !campos.includes(c))
+      ];
+      for (const [campo, original] of pares) {
+        let v = original;
+        if (!v) continue;
+        if (typeof v === 'object' && v.type && (v.coordinates || v.geometries)) {
+          return { geometry: v, campo };
+        }
+        if (typeof v !== 'string') continue;
+        if (v.startsWith('\\x')) v = v.slice(2);
+        if (/^[01][0-9a-f]{17,}$/i.test(v) && v.length % 2 === 0) {
+          const geo = geometriaEWKB(v);
+          if (geo) return { geometry: geo, campo };
+        }
+        if (v[0] === '{') {
+          try {
+            const geo = JSON.parse(v);
+            if (geo.type && (geo.coordinates || geo.geometries)) return { geometry: geo, campo };
+          } catch { /* No es GeoJSON */ }
+        }
+      }
+      return null;
+    }
+
+    // Conserva los atributos de la fila, pero no el contenido binario de la geometría.
+    // Los objetos JSON se representan como texto para que MapLibre los preserve.
+    function atributosDelRegistro(registro, campoGeometria) {
+      const atributos = {};
+      for (const [campo, valor] of Object.entries(registro)) {
+        if (campo === campoGeometria) continue;
+        atributos[campo] = (valor !== null && typeof valor === 'object') ? JSON.stringify(valor) : valor;
+      }
+      return atributos;
+    }
+
+    function limitesDeGeometrias(features) {
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      function visitar(c) {
+        if (!Array.isArray(c)) return;
+        if (typeof c[0] === 'number' && typeof c[1] === 'number') {
+          if (Number.isFinite(c[0]) && Number.isFinite(c[1])) {
+            b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]);
+            b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]);
+          }
+        } else c.forEach(visitar);
+      }
+      function visitarGeometria(g) {
+        if (!g) return;
+        if (g.type === 'GeometryCollection') (g.geometries || []).forEach(visitarGeometria);
+        else visitar(g.coordinates);
+      }
+      features.forEach(f => visitarGeometria(f.geometry));
+      return b.every(Number.isFinite) ? b : null;
+    }
+
+    function activarCapa(capa, visible) {
+      capa.ids.forEach(id => {
+        // La opción de etiquetas es independiente de la visibilidad de la capa.
+        const mostrar = visible && (id !== capa.idEtiquetas || etiquetasHabilitadas);
+        if (mapa.getLayer(id)) mapa.setLayoutProperty(id, 'visibility', mostrar ? 'visible' : 'none');
+      });
+    }
+
+    function actualizarVisibilidadEtiquetas() {
+      const capaBarrios = cargadas.get('public.barrios');
+      if (!mapa || !capaBarrios?.idEtiquetas || !mapa.getLayer(capaBarrios.idEtiquetas)) return;
+      const mostrar = etiquetasHabilitadas && capaBarrios.casilla?.checked;
+      mapa.setLayoutProperty(capaBarrios.idEtiquetas, 'visibility', mostrar ? 'visible' : 'none');
+    }
+
+    function acercarA(b) {
+      if (!b) return;
+      if (b[0] === b[2] && b[1] === b[3]) {
+        mapa.flyTo({ center: [b[0], b[1]], zoom: 14 });
+      } else {
+        mapa.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, maxZoom: 16 });
+      }
+    }
+
+    const coloresIniciales = ['#2563eb', '#ea580c', '#16a34a', '#7c3aed', '#0891b2', '#c026d3', '#ca8a04'];
+
+    function colorGuardado(nombreCapa, colorPredeterminado) {
+      try {
+        const valor = localStorage.getItem('geoportal-color:' + nombreCapa);
+        return /^#[0-9a-f]{6}$/i.test(valor || '') ? valor : colorPredeterminado;
+      } catch { return colorPredeterminado; }
+    }
+
+    function cambiarColor(capa, color) {
+      if (!/^#[0-9a-f]{6}$/i.test(color)) return;
+      capa.color = color;
+      if (mapa.getLayer(capa.ids[0])) mapa.setPaintProperty(capa.ids[0], 'fill-color', color);
+      if (mapa.getLayer(capa.ids[1])) mapa.setPaintProperty(capa.ids[1], 'line-color', color);
+      if (capa.nombre === CLAVE_CAPA_REPORTES) {
+        mapa.updateImage(ID_ICONO_REPORTE, crearIconoReporte(color));
+      } else if (mapa.getLayer(capa.ids[2])) {
+        mapa.setPaintProperty(capa.ids[2], 'circle-color', color);
+      }
+      try { localStorage.setItem('geoportal-color:' + capa.nombre, color); } catch { /* Almacenamiento no disponible */ }
+    }
+
+    function agregarControl(capa) {
+      const fila = document.createElement('div');
+      fila.className = 'layer-item';
+      const casilla = document.createElement('input');
+      casilla.type = 'checkbox';
+      casilla.id = 'visibilidad-' + cargadas.size;
+      casilla.checked = true;
+      casilla.addEventListener('change', () => activarCapa(capa, casilla.checked));
+      const nombre = document.createElement('label');
+      nombre.className = 'layer-name';
+      nombre.htmlFor = casilla.id;
+      nombre.textContent = capa.nombre;
+      const selectorColor = document.createElement('input');
+      selectorColor.type = 'color';
+      selectorColor.className = 'layer-color-picker';
+      selectorColor.value = capa.color;
+      selectorColor.title = 'Cambiar color de ' + capa.nombre;
+      selectorColor.setAttribute('aria-label', 'Color de ' + capa.nombre);
+      selectorColor.addEventListener('input', () => cambiarColor(capa, selectorColor.value));
+      fila.append(casilla, nombre, selectorColor);
+      el('listaCapas').append(fila);
+      capa.casilla = casilla;
+    }
+
+    // El contenido se construye con textContent, sin insertar HTML procedente de la base de datos.
+    function crearContenidoPopup(nombreCapa, atributos) {
+      const panel = document.createElement('div');
+      const titulo = document.createElement('div');
+      titulo.className = 'popup-titulo';
+      titulo.textContent = nombreCapa;
+      const contenido = document.createElement('div');
+      contenido.className = 'popup-atributos';
+      const campos = Object.entries(atributos || {});
+      if (!campos.length) {
+        const vacio = document.createElement('p');
+        vacio.className = 'popup-vacio';
+        vacio.textContent = 'Este registro no contiene otros atributos.';
+        contenido.append(vacio);
+      }
+      for (const [campo, valor] of campos) {
+        const fila = document.createElement('div');
+        fila.className = 'popup-campo';
+        const clave = document.createElement('span');
+        clave.className = 'popup-clave';
+        clave.textContent = campo;
+        const dato = document.createElement('span');
+        dato.className = 'popup-valor';
+        dato.textContent = valor === null || valor === undefined ? '—' : String(valor);
+        fila.append(clave, dato);
+        contenido.append(fila);
+      }
+      panel.append(titulo, contenido);
+      return panel;
+    }
+
+    function capasConsultables() {
+      const ids = [];
+      for (const capa of cargadas.values()) {
+        if (!capa.casilla?.checked) continue;
+        capa.ids.forEach(id => { if (mapa.getLayer(id)) ids.push(id); });
+      }
+      return ids;
+    }
+
+    let popupActivo = null;
+
+    el('alternarEtiquetas').addEventListener('click', () => {
+      etiquetasHabilitadas = !etiquetasHabilitadas;
+      guardarOpcion('etiquetas', etiquetasHabilitadas);
+      actualizarBotonOpcion('alternarEtiquetas', etiquetasHabilitadas, 'las etiquetas de barrios');
+      actualizarVisibilidadEtiquetas();
+    });
+
+    const distanciasNumero = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
+
+    function lineaDistancia(nombre, metros) {
+      const fila = document.createElement('div');
+      fila.className = 'popup-distancia';
+      const etiqueta = document.createElement('span');
+      etiqueta.textContent = nombre;
+      const valor = document.createElement('strong');
+      const numero = metros === null || metros === undefined ? NaN : Number(metros);
+      valor.textContent = Number.isFinite(numero)
+        ? (numero >= 1000
+            ? distanciasNumero.format(numero / 1000) + ' km'
+            : distanciasNumero.format(numero) + ' m')
+        : 'Sin registros';
+      fila.append(etiqueta, valor);
+      return fila;
+    }
+
+    if (mapa) {
+      mapa.on('click', evento => {
+        if (!mapaListo) return;
+        if (seleccionandoUbicacion) {
+          guardarPuntoDelMapa(evento.lngLat);
+          return;
+        }
+        const ids = capasConsultables();
+        const encontrados = ids.length
+          ? mapa.queryRenderedFeatures(evento.point, { layers: ids }) : [];
+        const objeto = encontrados[0];
+        const capa = objeto && [...cargadas.values()].find(c => c.ids.includes(objeto.layer.id));
+
+        if (popupActivo) popupActivo.remove();
+        const panel = document.createElement('div');
+        if (capa) panel.append(crearContenidoPopup(capa.nombre, objeto.properties));
+
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'boton boton-secundario boton-distancias';
+        boton.textContent = 'Calcular distancias';
+        const contenido = document.createElement('div');
+        contenido.className = 'popup-espera';
+        contenido.setAttribute('role', 'status');
+        contenido.hidden = true;
+        panel.append(boton, contenido);
+
+        const popup = new maplibregl.Popup({ maxWidth: '380px', className: 'info-popup', closeOnClick: false })
+          .setLngLat(evento.lngLat)
+          .setDOMContent(panel)
+          .addTo(mapa);
+        popupActivo = popup;
+        popup.on('close', () => {
+          if (popupActivo === popup) popupActivo = null;
+        });
+
+        boton.addEventListener('click', async () => {
+          boton.disabled = true;
+          contenido.hidden = false;
+          contenido.textContent = 'Calculando distancias...';
+          try {
+            const datos = await consultar(
+              '/rest/v1/rpc/distancias_servicios?p_longitud=' + encodeURIComponent(evento.lngLat.lng.toFixed(7)) +
+              '&p_latitud=' + encodeURIComponent(evento.lngLat.lat.toFixed(7)), 'public'
+            );
+            if (popupActivo !== popup) return;
+            if (!Array.isArray(datos)) throw new Error('La función no devolvió una lista.');
+            contenido.className = 'popup-distancias';
+            contenido.replaceChildren();
+            for (const nombre of ['Bomberos', 'Policía', 'Salud']) {
+              const resultado = datos.find(fila => fila.servicio === nombre);
+              contenido.append(lineaDistancia(nombre, resultado?.distancia_m));
+            }
+            const nota = document.createElement('p');
+            nota.className = 'popup-nota';
+            nota.textContent = 'Distancias en línea recta al registro más cercano, no por calles.';
+            panel.append(nota);
+            boton.textContent = 'Distancias calculadas';
+          } catch (e) {
+            if (popupActivo !== popup) return;
+            contenido.textContent = 'No se pudieron calcular las distancias: ' + e.message;
+            boton.disabled = false;
+          }
+        });
+      });
+      mapa.on('mousemove', evento => {
+        if (!mapaListo) return;
+        const ids = capasConsultables();
+        mapa.getCanvas().style.cursor = ids.length && mapa.queryRenderedFeatures(evento.point, { layers: ids }).length
+          ? 'pointer' : 'crosshair';
+      });
+      mapa.on('mouseout', () => { mapa.getCanvas().style.cursor = ''; });
+    }
+
+    async function mostrarCapa() {
+      el('agregar').disabled = true;
+      try {
+        const { esquema } = configuracion();
+        const nombre = el('nombre').value.trim() || el('capas').value;
+        if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(nombre)) {
+          throw new Error('Selecciona o escribe un nombre de tabla válido.');
+        }
+        const claveCapa = esquema + '.' + nombre;
+        if (claveCapa === CLAVE_CAPA_REPORTES) {
+          await actualizarReportes();
+          const capaReportes = cargadas.get(CLAVE_CAPA_REPORTES);
+          if (capaReportes) {
+            activarCapa(capaReportes, true);
+            capaReportes.casilla.checked = true;
+            mostrarEstado('La capa de reportes está activa y se actualiza automáticamente.');
+          }
+          return;
+        }
+        if (cargadas.has(claveCapa)) {
+          const capa = cargadas.get(claveCapa);
+          activarCapa(capa, true);
+          capa.casilla.checked = true;
+          acercarA(capa.bounds);
+          mostrarEstado('Capa ' + claveCapa + ' visible.');
+          return;
+        }
+        const features = [];
+        let desde = 0;
+        let total = 0;
+        while (true) {
+          mostrarEstado('Leyendo ' + claveCapa + ': ' + total + ' registros...');
+          const datos = await consultar(
+            '/rest/v1/' + encodeURIComponent(nombre) + '?select=*&limit=' + tamanoPagina + '&offset=' + desde,
+            esquema
+          );
+          if (!Array.isArray(datos)) throw new Error('Supabase no devolvió registros JSON.');
+          for (const registro of datos) {
+            const resultado = obtenerGeometria(registro);
+            if (resultado) features.push({
+              type: 'Feature',
+              geometry: resultado.geometry,
+              properties: atributosDelRegistro(registro, resultado.campo)
+            });
+          }
+          total += datos.length;
+          desde += datos.length;
+          if (datos.length < tamanoPagina) break;
+        }
+        if (!features.length) {
+          throw new Error('Se leyeron ' + total + ' registros pero no se encontraron geometrías PostGIS/GeoJSON reconocibles.');
+        }
+        if (!mapa) throw new Error('El mapa base no está disponible: ' + (falloMapa || 'no se pudo iniciar'));
+        if (!mapaListo) {
+          mostrarEstado('Esperando a que termine de cargar el mapa base...');
+          await new Promise((resolve, reject) => {
+            if (mapaListo) return resolve();
+            mapa.once('load', resolve);
+            mapa.once('error', e => reject(e.error || new Error('Error cargando el mapa base.')));
+          });
+        }
+        const num = cargadas.size + 1;
+        const color = colorGuardado(claveCapa, coloresIniciales[cargadas.size % coloresIniciales.length]);
+        const fuente = 'supabase-' + num;
+        const esBarrios = claveCapa === 'public.barrios';
+        const ids = [fuente + '-poligonos', fuente + '-lineas', fuente + '-puntos'];
+        mapa.addSource(fuente, { type: 'geojson', data: { type: 'FeatureCollection', features } });
+        mapa.addLayer({ id: ids[0], type: 'fill', source: fuente,
+          filter: ['==', ['geometry-type'], 'Polygon'],
+          paint: { 'fill-color': color, 'fill-opacity': 0.30 } });
+        mapa.addLayer({ id: ids[1], type: 'line', source: fuente,
+          filter: ['any', ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'Polygon']],
+          paint: { 'line-color': color, 'line-width': 2.2 } });
+        mapa.addLayer({ id: ids[2], type: 'circle', source: fuente,
+          filter: ['==', ['geometry-type'], 'Point'],
+          paint: { 'circle-radius': 5.5, 'circle-color': color, 'circle-stroke-width': 1.2, 'circle-stroke-color': '#ffffff' } });
+        // Solo la capa barrios tiene etiquetas; se usa la columna BARRIO.
+        // Se reutiliza una fuente tipográfica ya presente en el mapa base.
+        if (esBarrios) {
+          const etiquetaMapa = mapa.getStyle().layers.find(layer => layer.type === 'symbol' &&
+            Array.isArray(layer.layout?.['text-font']) &&
+            layer.layout['text-font'].every(f => typeof f === 'string'));
+          const fuenteTexto = etiquetaMapa?.layout?.['text-font'] || ['Noto Sans Regular'];
+          const idEtiquetas = fuente + '-etiquetas';
+          mapa.addLayer({
+            id: idEtiquetas, type: 'symbol', source: fuente,
+            filter: ['all', ['==', ['geometry-type'], 'Polygon'], ['has', 'BARRIO']],
+            layout: {
+              'visibility': etiquetasHabilitadas ? 'visible' : 'none',
+              'text-field': ['to-string', ['get', 'BARRIO']],
+              'text-font': fuenteTexto,
+              'text-size': 12,
+              'text-max-width': 11,
+              'text-allow-overlap': false,
+              'text-padding': 3
+            },
+            paint: { 'text-color': '#25334a', 'text-halo-color': '#ffffff', 'text-halo-width': 1.7 }
+          });
+          ids.push(idEtiquetas); // Ocultar/mostrar barrios también oculta sus nombres.
+        }
+        // Mantener las etiquetas de barrios por encima de otras capas.
+        const etiquetasBarrios = esBarrios ? ids[3] : cargadas.get('public.barrios')?.ids[3];
+        if (etiquetasBarrios && mapa.getLayer(etiquetasBarrios)) mapa.moveLayer(etiquetasBarrios);
+        // Los puntos de reportes deben quedar visibles sobre los polígonos.
+        if (mapa.getLayer('geoportal-reportes-puntos')) mapa.moveLayer('geoportal-reportes-puntos');
+        const bounds = limitesDeGeometrias(features);
+        if (mapa.getLayer('geoportal-barrio-relleno')) mapa.moveLayer('geoportal-barrio-relleno');
+        if (mapa.getLayer('geoportal-barrio-borde')) mapa.moveLayer('geoportal-barrio-borde');
+        const capa = { ids, nombre: claveCapa, bounds, color, idEtiquetas: esBarrios ? ids[3] : null };
+        cargadas.set(claveCapa, capa);
+        agregarControl(capa);
+        acercarA(bounds);
+        mostrarEstado(claveCapa + ': ' + features.length + ' geometrías dibujadas de ' + total + ' registros.');
+      } catch (e) {
+        mostrarEstado('Error al mostrar la capa: ' + e.message);
+      } finally {
+        el('agregar').disabled = false;
+      }
+    }
+
+
+    // -------------------------------------------------------------------------
+    // REPORTES CIUDADANOS
+    // public.reportes: inserción (RLS + trigger que crea geom desde lat/long)
+    // public.reportes_mapa: lectura pública sin exponer el nombre del remitente
+    // -------------------------------------------------------------------------
+    const ID_FUENTE_REPORTES = 'geoportal-reportes';
+    const ID_ICONO_REPORTE = 'geoportal-icono-reporte';
+    const ID_CAPAS_REPORTES = [
+      'geoportal-reportes-poligonos', 'geoportal-reportes-lineas', 'geoportal-reportes-puntos'
+    ];
+    const CLAVE_CAPA_REPORTES = 'public.reportes_mapa';
+    const reportesVistos = new Set();
+    const geometriasReportes = [];
+    let mayorIdReporte = 0;
+    let actualizacionReportesEnCurso = false;
+    let enviandoReporte = false;
+    let ubicacionCapturada = null;
+    let seleccionandoUbicacion = false;
+    let solicitudUbicacion = 0;
+    const ID_UBICACION_REPORTE = 'geoportal-ubicacion-reporte';
+
+    function estadoFormulario(texto, tipo = '') {
+      const nodo = el('estadoFormulario');
+      nodo.textContent = texto;
+      nodo.classList.remove('exito', 'error');
+      if (tipo) nodo.classList.add(tipo);
+    }
+    function estadoReportesMapa(texto) { el('estadoReportesMapa').textContent = texto; }
+
+    function esperarMapaDisponible() {
+      if (!mapa) return Promise.reject(new Error(falloMapa || 'No se pudo iniciar el mapa.'));
+      if (mapaListo) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const espera = setTimeout(() => reject(new Error('El mapa no terminó de cargar.')), 20000);
+        mapa.once('load', () => { clearTimeout(espera); resolve(); });
+        mapa.once('error', evento => {
+          clearTimeout(espera);
+          reject(evento.error || new Error('No se pudo cargar el mapa base.'));
+        });
+      });
+    }
+
+    function crearIconoReporte(color) {
+      const lienzo = document.createElement('canvas');
+      lienzo.width = 56;
+      lienzo.height = 72;
+      const dibujo = lienzo.getContext('2d');
+      dibujo.scale(2, 2);
+
+      dibujo.beginPath();
+      dibujo.moveTo(14, 34);
+      dibujo.bezierCurveTo(11, 31, 2, 23, 2, 14);
+      dibujo.arc(14, 14, 12, Math.PI, 0);
+      dibujo.bezierCurveTo(26, 23, 17, 31, 14, 34);
+      dibujo.closePath();
+      dibujo.fillStyle = color;
+      dibujo.fill();
+      dibujo.strokeStyle = '#ffffff';
+      dibujo.lineWidth = 2;
+      dibujo.lineJoin = 'round';
+      dibujo.stroke();
+
+      dibujo.beginPath();
+      dibujo.moveTo(14, 8);
+      dibujo.lineTo(14, 15);
+      dibujo.lineWidth = 2.5;
+      dibujo.lineCap = 'round';
+      dibujo.stroke();
+      dibujo.beginPath();
+      dibujo.arc(14, 20, 1.4, 0, Math.PI * 2);
+      dibujo.fillStyle = '#ffffff';
+      dibujo.fill();
+      return dibujo.getImageData(0, 0, lienzo.width, lienzo.height);
+    }
+
+    // Mantiene una sola fuente y actualiza sus datos sin cambiar el zoom del mapa.
+    async function actualizarReportes({ mostrarError = true } = {}) {
+      if (actualizacionReportesEnCurso) return;
+      actualizacionReportesEnCurso = true;
+      try {
+        const nuevos = [];
+        let cursor = mayorIdReporte;
+        let paginas = 0;
+        do {
+          // Orden por ID, para no perder registros al paginar mientras alguien reporta.
+          const filas = await consultar(
+            '/rest/v1/reportes_mapa?select=id_reporte,tipo_requerimiento,comentarios,lat,long,geom,creado_en' +
+            '&id_reporte=gt.' + cursor + '&order=id_reporte.asc&limit=500', 'public'
+          );
+          if (!Array.isArray(filas)) throw new Error('La vista reportes_mapa no devolvió una lista.');
+          for (const fila of filas) {
+            const id = Number(fila.id_reporte);
+            if (!Number.isSafeInteger(id) || id <= 0) continue;
+            cursor = Math.max(cursor, id);
+            if (reportesVistos.has(id)) continue;
+            const resultado = obtenerGeometria(fila);
+            if (!resultado) continue;
+            nuevos.push({ id, feature: {
+              type: 'Feature',
+              geometry: resultado.geometry,
+              properties: atributosDelRegistro(fila, resultado.campo)
+            }});
+          }
+          paginas++;
+          if (filas.length < 500) break;
+          if (paginas >= 100) throw new Error('Hay demasiados reportes para una sola actualización.');
+        } while (true);
+
+        await esperarMapaDisponible();
+        for (const {id, feature} of nuevos) {
+          reportesVistos.add(id);
+          geometriasReportes.push(feature);
+        }
+        mayorIdReporte = cursor;
+        const datosMapa = { type: 'FeatureCollection', features: geometriasReportes };
+        const fuenteExistente = mapa.getSource(ID_FUENTE_REPORTES);
+        if (fuenteExistente) {
+          if (nuevos.length) fuenteExistente.setData(datosMapa);
+        } else {
+          const color = colorGuardado(CLAVE_CAPA_REPORTES, '#c64e1a');
+          if (!mapa.hasImage(ID_ICONO_REPORTE)) {
+            mapa.addImage(ID_ICONO_REPORTE, crearIconoReporte(color), { pixelRatio: 2 });
+          }
+          mapa.addSource(ID_FUENTE_REPORTES, { type: 'geojson', data: datosMapa });
+          mapa.addLayer({ id: ID_CAPAS_REPORTES[0], type: 'fill', source: ID_FUENTE_REPORTES,
+            filter: ['==', ['geometry-type'], 'Polygon'],
+            paint: { 'fill-color': color, 'fill-opacity': 0.3 } });
+          mapa.addLayer({ id: ID_CAPAS_REPORTES[1], type: 'line', source: ID_FUENTE_REPORTES,
+            filter: ['any', ['==', ['geometry-type'], 'LineString'], ['==', ['geometry-type'], 'Polygon']],
+            paint: { 'line-color': color, 'line-width': 2.2 } });
+          mapa.addLayer({ id: ID_CAPAS_REPORTES[2], type: 'symbol', source: ID_FUENTE_REPORTES,
+            filter: ['==', ['geometry-type'], 'Point'],
+            layout: { 'icon-image': ID_ICONO_REPORTE, 'icon-anchor': 'bottom',
+              'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+          const capa = { ids: ID_CAPAS_REPORTES, nombre: CLAVE_CAPA_REPORTES,
+            bounds: null, color, idEtiquetas: null };
+          cargadas.set(CLAVE_CAPA_REPORTES, capa);
+          agregarControl(capa);
+        }
+        // Colocar los puntos de reportes encima de los polígonos cargados.
+        mapa.moveLayer(ID_CAPAS_REPORTES[2]);
+        estadoReportesMapa(geometriasReportes.length + ' reporte(s) visibles. Actualización automática cada 30 segundos.');
+        return true;
+      } catch (error) {
+        if (mostrarError) estadoReportesMapa('No se pudieron leer los reportes: ' + error.message +
+          '. Comprueba que public.reportes_mapa tiene permiso SELECT para anon.');
+        return false;
+      } finally {
+        actualizacionReportesEnCurso = false;
+      }
+    }
+
+    function mostrarCoordenadasReporte(lat, long) {
+      ubicacionCapturada = {lat, long};
+      el('latReporte').value = String(lat);
+      el('longReporte').value = String(long);
+    }
+
+    function activarSeleccionUbicacion(activa) {
+      seleccionandoUbicacion = activa;
+      const boton = el('elegirUbicacion');
+      boton.setAttribute('aria-pressed', String(activa));
+      boton.textContent = activa ? 'Cancelar selección' : 'Elegir en el mapa';
+      el('instruccionesUbicacion').hidden = !activa;
+      el('mapa').classList.toggle('seleccion-ubicacion', activa);
+    }
+
+    function guardarPuntoDelMapa(punto) {
+      const lat = Number(punto.lat.toFixed(7));
+      const long = Number(punto.wrap().lng.toFixed(7));
+      mostrarCoordenadasReporte(lat, long);
+      activarSeleccionUbicacion(false);
+      dibujarUbicacionReporte(lat, long, false);
+      estadoFormulario('Ubicación seleccionada en el mapa. Ya puedes enviar el reporte.', 'exito');
+      el('elegirUbicacion').focus();
+    }
+
+    function cancelarSeleccionUbicacion() {
+      activarSeleccionUbicacion(false);
+      estadoFormulario(ubicacionCapturada
+        ? 'Se conservó la ubicación del reporte.'
+        : 'Puedes usar tu ubicación actual o elegir un punto en el mapa.');
+    }
+
+    el('elegirUbicacion').addEventListener('click', () => {
+      if (enviandoReporte) return;
+      if (seleccionandoUbicacion) {
+        cancelarSeleccionUbicacion();
+        return;
+      }
+      if (!mapaListo) {
+        estadoFormulario('El mapa aún no está disponible. Puedes usar tu ubicación actual.', 'error');
+        return;
+      }
+      ++solicitudUbicacion;
+      el('obtenerUbicacion').disabled = false;
+      if (popupActivo) popupActivo.remove();
+      activarSeleccionUbicacion(true);
+      estadoFormulario('Selecciona en el mapa el punto de la incidencia.');
+      el('instruccionesUbicacion').scrollIntoView({block: 'nearest'});
+      mapa.getCanvas().focus({preventScroll: true});
+    });
+
+    if (mapa) {
+      mapa.getCanvas().addEventListener('keydown', evento => {
+        if (!seleccionandoUbicacion) return;
+        if (evento.key === 'Enter') {
+          evento.preventDefault();
+          guardarPuntoDelMapa(mapa.getCenter());
+        } else if (evento.key === 'Escape') {
+          evento.preventDefault();
+          cancelarSeleccionUbicacion();
+          el('elegirUbicacion').focus();
+        }
+      });
+    }
+
+    function dibujarUbicacionReporte(lat, long, centrar = true) {
+      if (!mapa || !mapaListo) return;
+      const geojson = {type: 'FeatureCollection', features: [{type: 'Feature',
+        geometry: {type: 'Point', coordinates: [long, lat]}, properties: {}}]};
+      const id = ID_UBICACION_REPORTE;
+      if (mapa.getSource(id)) mapa.getSource(id).setData(geojson);
+      else {
+        mapa.addSource(id, {type: 'geojson', data: geojson});
+        mapa.addLayer({id, type: 'circle', source: id,
+          paint: {'circle-color': '#16a34a', 'circle-radius': 8,
+            'circle-stroke-width': 2, 'circle-stroke-color': '#ffffff'}});
+      }
+      mapa.moveLayer(id);
+      if (centrar) mapa.flyTo({center: [long, lat], zoom: Math.max(mapa.getZoom(), 15)});
+    }
+
+    el('obtenerUbicacion').addEventListener('click', () => {
+      if (enviandoReporte) return;
+      if (seleccionandoUbicacion) activarSeleccionUbicacion(false);
+      if (!navigator.geolocation) {
+        estadoFormulario('Tu navegador no ofrece geolocalización. Abre el geoportal mediante HTTPS o http://localhost:8000/.', 'error');
+        return;
+      }
+      const boton = el('obtenerUbicacion');
+      const solicitud = ++solicitudUbicacion;
+      boton.disabled = true;
+      estadoFormulario('Solicitando permiso para obtener tu ubicación...');
+      navigator.geolocation.getCurrentPosition(
+        posicion => {
+          if (solicitud !== solicitudUbicacion) return;
+          boton.disabled = false;
+          const lat = Number(posicion.coords.latitude.toFixed(7));
+          const long = Number(posicion.coords.longitude.toFixed(7));
+          if (!Number.isFinite(lat) || !Number.isFinite(long)) {
+            estadoFormulario('El navegador devolvió coordenadas no válidas.', 'error');
+            return;
+          }
+          mostrarCoordenadasReporte(lat, long);
+          const precision = Number.isFinite(posicion.coords.accuracy)
+            ? ' (precisión aproximada ±' + Math.round(posicion.coords.accuracy) + ' m)' : '';
+          estadoFormulario('Ubicación obtenida' + precision + '. Ya puedes enviar el reporte.', 'exito');
+          dibujarUbicacionReporte(lat, long);
+        },
+        error => {
+          if (solicitud !== solicitudUbicacion) return;
+          boton.disabled = false;
+          const detalle = error.code === 1 ? 'No se concedió permiso de ubicación.' :
+            error.code === 2 ? 'No fue posible obtener la ubicación.' :
+            error.code === 3 ? 'Se agotó el tiempo de espera de la ubicación.' : error.message;
+          estadoFormulario(detalle + ' Puedes intentarlo de nuevo o elegir un punto en el mapa.', 'error');
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+      );
+    });
+
+    el('formularioReporte').addEventListener('submit', async evento => {
+      evento.preventDefault();
+      if (enviandoReporte) return;
+      const nombre = el('nombreReporte').value.trim();
+      const tipo = el('tipoReporte').value.trim();
+      const comentarios = el('comentariosReporte').value.trim();
+      if (nombre.length < 2 || nombre.length > 120 || tipo.length < 2 || tipo.length > 120 || comentarios.length > 2000) {
+        estadoFormulario('Revisa el nombre, tipo de requerimiento y longitud de los comentarios.', 'error');
+        return;
+      }
+      if (seleccionandoUbicacion || el('obtenerUbicacion').disabled) {
+        estadoFormulario('Termina de seleccionar la ubicación antes de enviar.', 'error');
+        return;
+      }
+      if (!ubicacionCapturada) {
+        estadoFormulario('Usa tu ubicación actual o elige un punto en el mapa.', 'error');
+        return;
+      }
+      const boton = el('enviarReporte');
+      enviandoReporte = true;
+      el('elegirUbicacion').disabled = true;
+      el('obtenerUbicacion').disabled = true;
+      boton.disabled = true;
+      boton.textContent = 'Enviando...';
+      estadoFormulario('Guardando reporte en Supabase...');
+      try {
+        const {url, clave} = configuracion();
+        const headers = {
+          'apikey': clave, 'Content-Type': 'application/json',
+          'Content-Profile': 'public', 'Prefer': 'return=minimal'
+        };
+        // La clave del proyecto suministrada es anon JWT. Nunca usar service_role.
+        if (clave.split('.').length === 3) headers.Authorization = 'Bearer ' + clave;
+        const respuesta = await fetch(url + '/rest/v1/reportes', {
+          method: 'POST', headers,
+          body: JSON.stringify({ nombre, tipo_requerimiento: tipo,
+            comentarios: comentarios || null,
+            lat: ubicacionCapturada.lat, long: ubicacionCapturada.long })
+        });
+        if (!respuesta.ok) {
+          const cuerpo = await respuesta.text();
+          let mensaje = cuerpo;
+          try { const json = JSON.parse(cuerpo); mensaje = json.message || json.error || cuerpo; } catch {}
+          throw new Error('HTTP ' + respuesta.status + ': ' + mensaje);
+        }
+        // La inserción fue confirmada por el servidor. El trigger genera geom.
+        el('formularioReporte').reset();
+        el('latReporte').value = '';
+        el('longReporte').value = '';
+        ubicacionCapturada = null;
+        mapa?.getSource(ID_UBICACION_REPORTE)?.setData({type: 'FeatureCollection', features: []});
+        estadoFormulario('Reporte enviado correctamente. Actualizando la capa...', 'exito');
+        const actualizado = await actualizarReportes();
+        if (actualizado) {
+          estadoFormulario('Reporte enviado correctamente. Ya está disponible en la capa reportes_mapa.', 'exito');
+        } else {
+          estadoFormulario('Reporte guardado en Supabase. La capa aún no pudo actualizarse; se reintentará automáticamente.', 'exito');
+        }
+      } catch (error) {
+        // Si ya fue insertado, una falla al consultar la vista no implica error de guardado.
+        estadoFormulario('No se pudo completar el envío: ' + error.message, 'error');
+      } finally {
+        enviandoReporte = false;
+        el('elegirUbicacion').disabled = false;
+        el('obtenerUbicacion').disabled = false;
+        boton.disabled = false;
+        boton.textContent = 'Enviar reporte';
+      }
+    });
+
+    // Buscador: dos funciones RPC de PostgreSQL: buscar_barrios y resumen_barrio.
+    // No hace falta descargar la capa completa de barrios para consultar sus indicadores.
+    let temporizadorBusqueda;
+    let numeroBusqueda = 0;
+    let numeroDetalle = 0;
+    const numeros = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 2 });
+    const ID_FUENTE_BARRIO = 'geoportal-barrio-seleccionado';
+    const ID_RELLENO_BARRIO = 'geoportal-barrio-relleno';
+    const ID_BORDE_BARRIO = 'geoportal-barrio-borde';
+
+    function estadoBusqueda(mensaje) { el('busquedaEstado').textContent = mensaje; }
+
+    async function buscarBarrios() {
+      const solicitud = ++numeroBusqueda;
+      const filtro = el('buscarBarrio').value.trim();
+      el('resultadosBarrios').replaceChildren();
+      estadoBusqueda('Buscando barrios...');
+      try {
+        const barrios = await consultar(
+          '/rest/v1/rpc/buscar_barrios?p_texto=' + encodeURIComponent(filtro), 'public'
+        );
+        if (solicitud !== numeroBusqueda) return;
+        if (!Array.isArray(barrios)) throw new Error('La búsqueda no devolvió una lista.');
+        if (barrios.length === 0) {
+          estadoBusqueda('No se encontraron barrios con ese nombre.');
+          return;
+        }
+        const fragmento = document.createDocumentFragment();
+        for (const item of barrios) {
+          if (typeof item.barrio !== 'string') continue;
+          const boton = document.createElement('button');
+          boton.type = 'button';
+          boton.className = 'resultado-barrio';
+          boton.textContent = item.barrio;
+          boton.addEventListener('click', () => seleccionarBarrio(item.barrio));
+          fragmento.appendChild(boton);
+        }
+        el('resultadosBarrios').append(fragmento);
+        estadoBusqueda(barrios.length + ' barrio(s) encontrado(s).');
+      } catch (e) {
+        if (solicitud !== numeroBusqueda) return;
+        estadoBusqueda('Error al buscar: ' + e.message + '. Ejecuta primero funciones_busqueda_barrios.sql en Supabase.');
+      }
+    }
+
+    function mostrarNumeroServicios(id, valor) {
+      const cantidad = Number(valor) || 0;
+      el(id).textContent = cantidad > 0
+        ? 'Sí · ' + numeros.format(cantidad) + ' registro(s)'
+        : 'Sin registros';
+    }
+
+    async function resaltarBarrio(geojson) {
+      if (!geojson || !mapa) return;
+      if (!mapaListo) {
+        if (!mapa.isStyleLoaded()) {
+          await new Promise((resolve, reject) => {
+            mapa.once('load', resolve);
+            mapa.once('error', e => reject(e.error || new Error('El mapa no está disponible')));
+          });
+        }
+      }
+      const geometria = typeof geojson === 'string' ? JSON.parse(geojson) : geojson;
+      const coleccion = { type: 'FeatureCollection', features: [
+        { type: 'Feature', geometry: geometria, properties: {} }
+      ] };
+      const fuenteExistente = mapa.getSource(ID_FUENTE_BARRIO);
+      if (fuenteExistente) {
+        fuenteExistente.setData(coleccion);
+      } else {
+        mapa.addSource(ID_FUENTE_BARRIO, { type: 'geojson', data: coleccion });
+        mapa.addLayer({
+          id: ID_RELLENO_BARRIO, type: 'fill', source: ID_FUENTE_BARRIO,
+          filter: ['==', ['geometry-type'], 'Polygon'],
+          paint: { 'fill-color': '#f59e0b', 'fill-opacity': 0.2 }
+        });
+        mapa.addLayer({
+          id: ID_BORDE_BARRIO, type: 'line', source: ID_FUENTE_BARRIO,
+          paint: { 'line-color': '#e27e0c', 'line-width': 4 }
+        });
+      }
+      // Resaltado por encima de las capas que el usuario tenga visibles.
+      mapa.moveLayer(ID_RELLENO_BARRIO);
+      mapa.moveLayer(ID_BORDE_BARRIO);
+      acercarA(limitesDeGeometrias(coleccion.features));
+    }
+
+    async function seleccionarBarrio(nombre) {
+      const solicitud = ++numeroDetalle;
+      el('buscarBarrio').value = nombre;
+      el('detalleBarrio').hidden = true;
+      el('resultadosBarrios').replaceChildren();
+      estadoBusqueda('Calculando indicadores de ' + nombre + '...');
+      try {
+        const resultados = await consultar(
+          '/rest/v1/rpc/resumen_barrio?p_barrio=' + encodeURIComponent(nombre), 'public'
+        );
+        if (solicitud !== numeroDetalle) return;
+        if (!Array.isArray(resultados) || !resultados.length) {
+          throw new Error('No se encontró un polígono para el barrio seleccionado.');
+        }
+        const datos = resultados[0];
+        el('nombreBarrio').textContent = datos.barrio || nombre;
+        const metros = Number(datos.longitud_alcantarillado_m);
+        el('metrosAlcantarillado').textContent = Number.isFinite(metros)
+          ? numeros.format(metros) + ' m (' + numeros.format(metros / 1000) + ' km)'
+          : 'Sin dato';
+        mostrarNumeroServicios('cantidadBomberos', datos.bomberos);
+        mostrarNumeroServicios('cantidadPolicia', datos.policia);
+        mostrarNumeroServicios('cantidadSalud', datos.salud);
+        el('detalleBarrio').hidden = false;
+        estadoBusqueda('Indicadores calculados para ' + nombre + '.');
+        try {
+          await resaltarBarrio(datos.geojson);
+        } catch (errorMapa) {
+          estadoBusqueda('Indicadores calculados. No se pudo resaltar el barrio en el mapa: ' + errorMapa.message);
+        }
+      } catch (e) {
+        if (solicitud !== numeroDetalle) return;
+        estadoBusqueda('Error al consultar el barrio: ' + e.message);
+      }
+    }
+
+    el('buscarBarrio').addEventListener('input', () => {
+      clearTimeout(temporizadorBusqueda);
+      ++numeroBusqueda; // Invalida resultados antiguos mientras se escribe.
+      temporizadorBusqueda = setTimeout(buscarBarrios, 250);
+    });
+    el('buscarBarrio').addEventListener('focus', () => {
+      if (!el('resultadosBarrios').childElementCount) buscarBarrios();
+    });
+
+    el('conectar').addEventListener('click', conectar);
+    el('capas').addEventListener('change', () => { el('nombre').value = el('capas').value; });
+    el('agregar').addEventListener('click', mostrarCapa);
+    // Mostrar barrios y sus etiquetas al abrir el visor, sin pasos extra.
+    el('nombre').value = 'barrios';
+    conectar(); // Conexión automática previa, sin volver a introducir credenciales.
+    mostrarCapa();
+    // Cargar reportes publicados sin necesidad de intervención del usuario.
+    actualizarReportes();
+    // Actualizar para todos los visitantes: los reportes nuevos aparecen sin recargar.
+    setInterval(() => actualizarReportes({mostrarError: false}), 30000);
+  </script>
+</body>
+</html>
